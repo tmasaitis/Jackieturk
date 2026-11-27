@@ -12,10 +12,13 @@ SRC_C += $(wildcard src/*.c)
 SRC_C += $(wildcard src/*/*.cpp) 
 SRC_C += $(wildcard src/*/*.c)
 
+
 OBJ = $(addprefix $(BUILD)/, $(addsuffix .o, $(basename $(SRC_C))) )
 
 # location of include files that c and cpp files depend on
 SRC_H  = $(wildcard include/*.h)
+SRC_H += $(wildcard src/*.hpp)
+SRC_H += $(wildcard src/*/*.hpp)   
 
 # additional dependancies
 SRC_A  = makefile

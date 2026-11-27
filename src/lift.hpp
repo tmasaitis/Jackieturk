@@ -8,7 +8,7 @@
 struct Lift
 {
   const double sensitivity = 50;
-  const double upperBound = 16000;
+  const double upperBound = 9200;
   const double lowerBound = 0;
   const unsigned int maxVelocity = 100;
   int velocity = 0;
@@ -17,14 +17,21 @@ struct Lift
 
   PIDController &pidController;
   double targetPosition{};
-  vex::motor liftMotor;
+  vex::motor liftMotorL;
+  vex::motor liftMotorR;
+  vex::motor_group liftMotors;
   bool enabled = false;
 
   
 
-  Lift(PIDController &pidController, int motorIndex, double initPosition = 0): pidController{pidController}, liftMotor(motorIndex, vex::ratio6_1, true)
+  Lift(PIDController &pidController, int motorIndexL, int motorIndexR, double initPosition = 0):
+    pidController{pidController}, 
+    liftMotorL(motorIndexL, vex::ratio6_1, false),
+    liftMotorR(motorIndexR, vex::ratio6_1, true),
+    liftMotors(liftMotorL, liftMotorR)
   {
-    liftMotor.setStopping(vex::hold);
+    
+    liftMotors.setStopping(vex::hold);
   }
 
 
@@ -54,14 +61,14 @@ struct Lift
 
   void step()
   {
-    double position = liftMotor.position(vex::degrees);
+    double position = liftMotorL.position(vex::degrees);
     
     if(velocity == 0 || position >= upperBound || position <= lowerBound) { 
       double error = targetPosition - position;
       double control = pidController.step(error);
-      liftMotor.spin(vex::forward, control, vex::percent);
+      liftMotors.spin(vex::forward, control, vex::percent);
     } else {
-      liftMotor.spin(vex::forward, velocity, vex::percent);
+      liftMotors.spin(vex::forward, velocity, vex::percent);
       targetPosition = position;
     }
     velocity = 0;

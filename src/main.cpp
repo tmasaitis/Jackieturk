@@ -22,6 +22,7 @@
 #include "claw.hpp"
 #include <string>
 #include "edge.hpp"
+#include "clawSequence.hpp"
 
 #define TPS 120
 #define MSPT (1000/TPS)
@@ -33,7 +34,7 @@ competition Competition;
 brain Brain;
 controller Controller = controller();
 
-motor intake = motor(17, ratio36_1, false);
+motor intake = motor(18, ratio6_1, false);
 short intakeSpeed = 0;
 const unsigned short maxIntakeSpeed = 75;
 
@@ -48,24 +49,26 @@ motor_group motorsL = motor_group(motorL1, motorL2, motorL3);
 motor_group motorsR = motor_group(motorR1, motorR2, motorR3);
 
 
-/*
-PIDController::Parameters liftParams{0.25, 0, 2, 100};
+
+PIDController::Parameters liftParams{0.25, 0, 1, 100};
 PIDController liftPID = PIDController(liftParams);
 //PID, motor index, rotation index, initPosition:
 Lift * lift = nullptr;
-
+/*
 PIDController::Parameters clawParams{0.5, 0, 1, 30};
 PIDController clawPID = PIDController(clawParams);
 //PID, motor index, rotation index, initPosition:
 Claw * claw = nullptr;
 
-
-pneumatics clawCylinder(Brain.ThreeWirePort.A);
 */
+pneumatics clawCylinder(Brain.ThreeWirePort.A);
+ClawSequence * clawSequence = nullptr;
 
 void pre_auton(void)
 {
-  //lift = new Lift(liftPID, 18, 16, 0);
+  lift = new Lift(liftPID, 10, 19, 0);
+  lift->enable(true);
+  clawSequence = new ClawSequence(lift, intake, clawCylinder);
   //claw = new Claw(clawPID, 7, 0);
   //intake.spin(forward);
 }
@@ -177,34 +180,41 @@ void sequenceStep() {
 }
 
 */
+bool isClawLoading = false;
+
 void usercontrol(void)
 {
   
   
   //Init User Interface here something son son son son son
   KeyInterface userInterface;
-  //userInterface.pushKeyBind([]() {lift->incTarget();}, std::vector<Key> {Key::R1});
-  //userInterface.pushKeyBind([]() {lift->decTarget();}, std::vector<Key> {Key::R2});
+  userInterface.pushKeyBind([]() {lift->incTarget();}, std::vector<Key> {Key::R1});
+  userInterface.pushKeyBind([]() {lift->decTarget();}, std::vector<Key> {Key::R2});
 
-  //userInterface.pushKeyBind([]() {intake.setVelocity(maxIntakeSpeed, percent);}, std::vector<Key> {Key::L1});
-  //userInterface.pushKeyBind([]() {intake.setVelocity(-maxIntakeSpeed, percent);}, std::vector<Key> {Key::L2});
+  userInterface.pushKeyBind([]() {intake.spin(forward, maxIntakeSpeed, percent);}, std::vector<Key> {Key::L1});
+  userInterface.pushKeyBind([]() {intake.spin(reverse, maxIntakeSpeed, percent);}, std::vector<Key> {Key::L2});
 
-  //userInterface.pushKeyBind([]() {clawCylinder.open();}, std::vector<Key> {Key::Up});
-  //userInterface.pushKeyBind([]() {clawCylinder.close();}, std::vector<Key> {Key::Down});
+  userInterface.pushKeyBind([]() {clawCylinder.open();}, std::vector<Key> {Key::Up});
+  userInterface.pushKeyBind([]() {clawCylinder.close();}, std::vector<Key> {Key::Down});
 
-  //userInterface.pushKeyBind([]() {fold(); foldButton = true;}, std::vector<Key> {Key::A});
+  userInterface.pushKeyBind([]() {isClawLoading = true;}, std::vector<Key> {Key::A});
 
-  while (true)
+  while (true) //son son son son son son son son
   {
-    //intake.setVelocity(0, percent);
+    intake.stop(brake);
+
+    isClawLoading = false;
+
     userInterface.pollInput(Controller);
-    
+
     userDrive();
-    //lift->step();
-    //claw->step();
-    //Brain.Screen.clearLine(1);
-    //Brain.Screen.setCursor(1,1);
-    //Brain.Screen.print( "%lf", lift->liftMotor.position(degrees));
+    lift->step();
+    clawSequence->step(isClawLoading);
+
+    Brain.Screen.clearLine(1);
+    Brain.Screen.setCursor(1,1);
+    Brain.Screen.print( "%lf", lift->liftMotorL.position(degrees));
+
     //Brain.Screen.print( "%lf", lift->pidController.controlLog);
     //Brain.Screen.print( "%lf", claw->clawMotor.position(degrees));
     
@@ -212,6 +222,7 @@ void usercontrol(void)
 
     //foldEdge.step(foldButton);
     //foldButton = false;
+
     wait(MSPT, msec);
   }
 }
