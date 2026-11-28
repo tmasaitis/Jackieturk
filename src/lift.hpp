@@ -5,14 +5,12 @@
 #include "pidController.hpp"
 #include <algorithm>
 
-struct Lift
+class Lift
 {
-  const double sensitivity = 50;
   const double upperBound = 9200;
   const double lowerBound = 0;
   const unsigned int maxVelocity = 100;
   int velocity = 0;
-
   
 
   PIDController &pidController;
@@ -21,8 +19,14 @@ struct Lift
   vex::motor liftMotorR;
   vex::motor_group liftMotors;
   bool enabled = false;
-
   
+
+  double clamp(double x)
+  {
+    return std::max( std::min(x, upperBound), lowerBound );
+  }
+
+public:
 
   Lift(PIDController &pidController, int motorIndexL, int motorIndexR, double initPosition = 0):
     pidController{pidController}, 
@@ -35,18 +39,13 @@ struct Lift
   }
 
 
-  double clamp(double x)
-  {
-    return std::max( std::min(x, upperBound), lowerBound );
-  }
-
-
   void incTarget()
   {
     if(enabled)
       velocity = maxVelocity;
       //targetPosition = clamp( targetPosition + sensitivity);
   }
+
 
   void decTarget()
   {
@@ -55,23 +54,41 @@ struct Lift
       //targetPosition = clamp( targetPosition - sensitivity);
   }
 
+
   void enable(bool state) {
     enabled = state;
   }
+
 
   void step()
   {
     double position = liftMotorL.position(vex::degrees);
     
-    if(velocity == 0 || position >= upperBound || position <= lowerBound) { 
+    if(velocity == 0 || position >= upperBound || position <= lowerBound)
+    { 
       double error = targetPosition - position;
       double control = pidController.step(error);
       liftMotors.spin(vex::forward, control, vex::percent);
-    } else {
+    }
+    else 
+    {
       liftMotors.spin(vex::forward, velocity, vex::percent);
       targetPosition = position;
     }
+
     velocity = 0;
+  }
+
+
+  double getPosition(vex::rotationUnits unit)
+  {
+    return liftMotorL.position(unit);
+  }
+
+
+  void setTarget(double targetPosition)
+  {
+    this->targetPosition = targetPosition;
   }
   
 };

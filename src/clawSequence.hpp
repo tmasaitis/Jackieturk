@@ -1,104 +1,60 @@
 #ifndef CLAWSEQUENCE
 #define CLAWSEQUENCE
 
+#include <functional>
 #include "vex.h"
 #include "lift.hpp"
 #include "claw.hpp"
 #include "edge.hpp"
-#include <cmath>
-#include <chrono>
-
-class ClawSequence {
-    
-    Edge enabledEdge{};
-    bool enabled = false;
-
-    int time = vex::timer::system();
-    int start = vex::timer::system();
-
-    Lift * lift;
-    vex::motor clawMotor;
-    vex::pneumatics clawCylinder;
+#include "sequencer.hpp"
 
 
-
-
-    void sequence()
-    {
-        time = vex::timer::system();
-        int elapsed = time - start;
-        if (elapsed < 100)
+Sequencer getClawSequence(Lift * lift, vex::motor &clawMotor, vex::pneumatics &clawCylinder)
+{
+    static double stageTimes[] = {100, 1000, 1500, 2000, 2500, 2700, 2900};
+    static std::function<void(long)> stageFuncs[] = {
+        [lift, &clawCylinder](long)
         {
-            lift->targetPosition = 1200;
+            lift->setTarget(1200);
             clawCylinder.close();
-            
-        }
-        else if (elapsed < 1000)
+        },
+        [&clawMotor](long)
         {
             clawMotor.spin(vex::reverse, 100, vex::percent);
-        }
-        else if (elapsed < 1500)
+        },
+        [&clawMotor, &clawCylinder, lift](long)
         {
             clawMotor.spin(vex::reverse, 100, vex::percent);
             clawCylinder.open();
-            lift->targetPosition = 1120;
-        }
-        else if (elapsed < 2000)
+            lift->setTarget(1120);
+        },
+        [&clawMotor, lift](long)
         {
             clawMotor.spin(vex::reverse, 100, vex::percent);
-            lift->targetPosition = 1700;
-        }
-        else if (elapsed < 2500)
+            lift->setTarget(1700);
+        },
+        [&clawMotor, lift](long)
         {
             clawMotor.spin(vex::reverse, 100, vex::percent);
-            lift->targetPosition = 1100;
-        }
-        else if (elapsed < 2700)
+            lift->setTarget(1100);
+        },
+        [&clawMotor, lift](long)
         {
             clawMotor.spin(vex::forward, 100, vex::percent);
-            lift->targetPosition = 1100;
-        }
-        else if (elapsed < 2900)
+            lift->setTarget(1100);
+        },
+        [&clawMotor, lift](long)
         {
             clawMotor.spin(vex::reverse, 100, vex::percent);
-            lift->targetPosition = 1100;
-        }
-        else
+            lift->setTarget(1100);
+        },
+        [&clawMotor](long)
         {
-            clawMotor.stop();
-            enabled = false;
+            clawMotor.stop(vex::brake);
         }
-        
-    }
-public:
-
-
-
-
-    ClawSequence(Lift * lift, vex::motor &clawMotor, vex::pneumatics &clawCylinder):
-        lift{lift}, 
-        clawMotor{clawMotor},
-        clawCylinder{clawCylinder}
-    {}
-
-
-
-
-    void step(bool trigger)
-    {
-        enabledEdge.step(trigger);
-
-        if(enabledEdge.rising())
-        {
-            start = vex::timer::system();
-            enabled = true;
-        }
-        
-
-        if (enabled)
-            sequence();
-    }
-};
+    };
+    return Sequencer(8, stageTimes, stageFuncs);
+}
 
 
 #endif

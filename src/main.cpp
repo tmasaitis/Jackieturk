@@ -23,16 +23,22 @@
 #include <string>
 #include "edge.hpp"
 #include "clawSequence.hpp"
+#include "log.hpp"
+#include "sequencer.hpp"
+
+
+
 
 #define TPS 120
 #define MSPT (1000/TPS)
-
-
 using namespace vex;
 
 competition Competition;
 brain Brain;
 controller Controller = controller();
+
+
+
 
 motor intake = motor(18, ratio6_1, false);
 short intakeSpeed = 0;
@@ -50,33 +56,32 @@ motor_group motorsR = motor_group(motorR1, motorR2, motorR3);
 
 
 
+
 PIDController::Parameters liftParams{0.25, 0, 1, 100};
 PIDController liftPID = PIDController(liftParams);
 //PID, motor index, rotation index, initPosition:
 Lift * lift = nullptr;
-/*
-PIDController::Parameters clawParams{0.5, 0, 1, 30};
-PIDController clawPID = PIDController(clawParams);
-//PID, motor index, rotation index, initPosition:
-Claw * claw = nullptr;
 
-*/
+
+
+
 pneumatics clawCylinder(Brain.ThreeWirePort.A);
-ClawSequence * clawSequence = nullptr;
+Sequencer * clawSequence = nullptr;
+
+
+
 
 void pre_auton(void)
 {
   lift = new Lift(liftPID, 10, 19, 0);
   lift->enable(true);
-  clawSequence = new ClawSequence(lift, intake, clawCylinder);
-  //claw = new Claw(clawPID, 7, 0);
-  //intake.spin(forward);
+  clawSequence = new Sequencer(getClawSequence(lift, intake, clawCylinder));
 }
 
 
 
 
-void autonomous(void) //son
+void autonomous(void)
 {
 
 
@@ -109,85 +114,17 @@ void userDrive()
   lastSpinning = spinning;
 }
 
-double linIntNorm(double x, double lower, double upper) {
-  if(x <= lower)
-    return 0;
-  else if(x >= upper)
-    return 1;
-
-  return (x - lower) / (upper - lower);
-}
-
-/*
-bool unfoldSequence = false;
-bool foldSequence = false;
-bool unfolded = false;
-bool foldButton = false;
-bool clawCleared = false;
-Edge foldEdge;
-
-void fold() {
-  
-  if(!unfolded)
-    unfoldSequence = true;
-  else if(foldEdge.rising()) {
-    clawCylinder.close();
-    claw->setClear();
-    clawCleared = true;
-  }
 
 
-}
 
-void sequenceStep() {
 
-  if(foldEdge.falling() && clawCleared)
-  {
-    foldSequence = true;
-    clawCleared = false;
-  }
-
-  if(unfoldSequence) {
-    clawCylinder.open();
-    double normPosition = linIntNorm(lift->liftMotor.position(degrees), 0, 4000);
-    lift->targetPosition = 4000;
-
-    claw->targetPosition = normPosition * claw->upperBound;
-
-    if(normPosition > 0.9) {
-      claw->setHigh();
-      unfoldSequence = false;
-      unfolded = true;
-      lift->enable(true);
-    }
-  }
-
-  if(foldSequence) {
-    clawCylinder.close();
-    lift->targetPosition = 0;
-    if(lift->liftMotor.position(degrees) < 1000)
-    {
-      claw->setLow();
-      foldSequence = false;
-      unfolded = false;
-      lift->enable(false);
-    }
-  }
-  if(unfolded && lift->liftMotor.position(degrees) < 100 && !foldSequence && !clawCleared && !unfoldSequence && unfolded)
-    claw->setMid();
-  else if (!foldSequence && !clawCleared && !unfoldSequence && unfolded)
-    claw->setHigh();
-}
-
-*/
 bool isClawLoading = false;
 
 void usercontrol(void)
 {
-  
-  
-  //Init User Interface here something son son son son son
+  //Init and Define Controller Interface
   KeyInterface userInterface;
+
   userInterface.pushKeyBind([]() {lift->incTarget();}, std::vector<Key> {Key::R1});
   userInterface.pushKeyBind([]() {lift->decTarget();}, std::vector<Key> {Key::R2});
 
@@ -199,29 +136,21 @@ void usercontrol(void)
 
   userInterface.pushKeyBind([]() {isClawLoading = true;}, std::vector<Key> {Key::A});
 
-  while (true) //son son son son son son son son
+
+  while (true)
   {
     intake.stop(brake);
-
     isClawLoading = false;
 
     userInterface.pollInput(Controller);
-
     userDrive();
+
     lift->step();
-    clawSequence->step(isClawLoading);
 
-    Brain.Screen.clearLine(1);
-    Brain.Screen.setCursor(1,1);
-    Brain.Screen.print( "%lf", lift->liftMotorL.position(degrees));
+    clawSequence->trigger(isClawLoading);
+    clawSequence->step();
 
-    //Brain.Screen.print( "%lf", lift->pidController.controlLog);
-    //Brain.Screen.print( "%lf", claw->clawMotor.position(degrees));
-    
-    //sequenceStep();
-
-    //foldEdge.step(foldButton);
-    //foldButton = false;
+    logBrain(Brain, lift->getPosition(degrees), 1);
 
     wait(MSPT, msec);
   }
@@ -240,7 +169,7 @@ int main()
   Competition.drivercontrol(usercontrol);
   pre_auton();
 
-  // Prevent main from exiting with an infinite loop. son
+  // Prevent main from exiting with an infinite loop.
   while (true)
   {
     wait(100, msec);
