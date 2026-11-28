@@ -11,7 +11,7 @@
 
 Sequencer getClawSequence(Lift * lift, vex::motor &clawMotor, vex::pneumatics &clawCylinder)
 {
-    static double stageTimes[] = {100, 1000, 1500, 2000, 2500, 2700, 2900};
+    static double stageTimes[] = {100, 1000, 1500, 2000, 2500, 2700, 3200};
     static std::function<void(long)> stageFuncs[] = {
         [lift, &clawCylinder](long)
         {
@@ -36,17 +36,16 @@ Sequencer getClawSequence(Lift * lift, vex::motor &clawMotor, vex::pneumatics &c
         [&clawMotor, lift](long)
         {
             clawMotor.spin(vex::reverse, 100, vex::percent);
-            lift->setTarget(1100);
+            lift->setTarget(1000);
         },
-        [&clawMotor, lift](long)
+        [&clawMotor](long)
         {
             clawMotor.spin(vex::forward, 100, vex::percent);
-            lift->setTarget(1100);
         },
         [&clawMotor, lift](long)
         {
             clawMotor.spin(vex::reverse, 100, vex::percent);
-            lift->setTarget(1100);
+            lift->setTarget(1400);
         },
         [&clawMotor](long)
         {

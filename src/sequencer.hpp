@@ -47,21 +47,20 @@ public:
 
 
 
-  void trigger(bool active) {
-    triggerEdge.step(active);
+  void step(bool trigger)
+  {
+    triggerEdge.step(trigger);
 
     if(triggerEdge.rising())
     {
+      stage = 0;
       triggered = true;
       startTime = vex::timer::system();
     }
-  }
 
 
 
 
-  void step()
-  {
     if(triggered)
     {
       time = vex::timer::system();

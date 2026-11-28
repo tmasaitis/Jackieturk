@@ -147,8 +147,7 @@ void usercontrol(void)
 
     lift->step();
 
-    clawSequence->trigger(isClawLoading);
-    clawSequence->step();
+    clawSequence->step(isClawLoading);
 
     logBrain(Brain, lift->getPosition(degrees), 1);
 
