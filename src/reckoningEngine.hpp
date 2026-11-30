@@ -1,69 +1,16 @@
 #ifndef RECKONINGENGINE
 #define RECKONINGENGINE
 
-#define PI 3.14159265358979323846
+
+#define GTOMMPMS2 0.00980665
 
 #include <cmath>
 #include <functional>
 //#include <numbers>
 #include "vex.h"
+#include "geometry.hpp"
 
 
-struct Vec2 {
-    double x = 0.0;
-    double y = 0.0;
-
-    Vec2() = default;
-    Vec2(double x_val, double y_val) : x(x_val), y(y_val) {}
-
-    Vec2 operator+(const Vec2& other) const {
-        return {x + other.x, y + other.y};
-    }
-
-
-    Vec2 operator-(const Vec2& other) const {
-        return {x - other.x, y - other.y};
-    }
-
-
-    Vec2 operator*(double scalar) const {
-        return {x * scalar, y * scalar};
-    }
-
-
-    double length() const {
-        return std::hypot(x, y);
-    }
-
-    double heading() const {
-      return std::atan2(x, y) / PI * 180; //CHECK FOR CORRECT SIGN
-    }
-    
-};
-
-
-
-/*
-struct PhysicsState {
-  double x = 0;
-  double y = 0;
-  double heading = 0;
-
-  double dx = 0;
-  double dy = 0;
-  double dHeading = 0;
-
-  double d2x = 0;
-  double d2y = 0;
-  double d2Heading = 0;
-};
-*/
-
-
-
-double distance2(const Vec2 &a, const Vec2 &b) {
-  return (a - b).length();
-}
 
 
 class ReckoningEngine {
@@ -94,28 +41,138 @@ public:
 
 
 
+
+
+class GPS {
+
+  int headingTurns = 0;
+  double lastHeading = 0;
+
+  vex::gps sensor;
+  Vec2 sensorPosition;
+  double sensorAngle;
+
+public:
+
+  GPS(vex::gps &sensor, Vec2 sensorPosition, double sensorAngle):
+    sensor(sensor),
+    sensorPosition(sensorPosition),
+    sensorAngle{sensorAngle} {}
+
+
+
+
+  void initState(double heading)
+  {
+    lastHeading = toUnsignedAngle(heading);
+  }
+
+
+
+
+  Position update()
+  {
+    double heading = sensor.heading(vex::degrees);
+
+    if(lastHeading > 270 && heading < 90)
+      headingTurns++;
+    else if(lastHeading < 90 && heading > 270)
+      headingTurns--;
+
+    lastHeading = heading;
+
+    heading = heading + headingTurns * 360 - sensorAngle;
+
+    double xOffset = std::cos(toRadian(heading)) * sensorPosition.x + std::sin(toRadian(heading)) * sensorPosition.y;
+    double yOffset = std::cos(toRadian(heading)) * sensorPosition.y - std::sin(toRadian(heading)) * sensorPosition.x;
+
+    double x = sensor.xPosition(vex::mm) - xOffset;
+    double y = sensor.yPosition(vex::mm) - yOffset;
+
+    return Position{x, y, heading};
+  }
+
+};
+
+
+
+
+class Accelerometer {
+
+  double square(double x)
+  {
+    return x * x;
+  }
+
+  double xTurnAccel; //mm/degree, or acceleration in x direction for rotational acceleration in positive heading.
+  double yTurnAccel;
+
+  double lastHeading;
+  double lastDHeading;
+
+  vex::inertial sensor;
+  Vec2 sensorPosition;
+  double sensorAngle;
+  double sensorDistance;
+
+public:
+
+  Accelerometer(vex::inertial &sensor, Vec2 sensorPosition):
+  sensor(sensor),
+  sensorPosition(sensorPosition),
+  sensorAngle{sensorPosition.heading()},
+  sensorDistance{sensorPosition.length()},
+  xTurnAccel{std::cos(toRadian(sensorPosition.heading())) * sensorPosition.length() * PI / 180},
+  yTurnAccel{-std::sin(toRadian(sensorPosition.heading())) * sensorPosition.length() * PI / 180} {}
+
+  void initState(double heading)
+  {
+    sensor.setHeading(heading, vex::degrees);
+    sensor.setRotation(heading, vex::degrees);
+    lastHeading = heading;
+  }
+
+  Position update(double dt) //dt: ms
+  {
+    double heading = sensor.rotation(vex::degrees);
+    double dHeading = (heading - lastHeading) / dt;
+    double d2Heading = (dHeading - lastDHeading) / dt;
+
+    double tangentD2x = d2Heading * xTurnAccel;
+    double tangentD2y = d2Heading * yTurnAccel;
+
+    double centripetalD2x = -square(dHeading * PI / 180) * sensorPosition.x;
+    double centripetalD2y = -square(dHeading * PI / 180) * sensorPosition.y;
+
+    double d2x = sensor.acceleration(vex::xaxis) * GTOMMPMS2 - tangentD2x - centripetalD2x;
+    double d2y = sensor.acceleration(vex::yaxis) * GTOMMPMS2 - tangentD2y - centripetalD2y;
+
+    lastHeading = heading;
+    lastDHeading = dHeading;
+
+    return Position{d2x, d2y, heading}; //mm/ms, mm/ms, degrees
+  }
+
+};
+
+
+
+
 class Odometer {
 
 public:
   
   enum Known {
     NONE,
-    HEADING,
-    ALL
+    HEADING
   };
+
+  
 
 private:
 
-  double dx = 0;
-  double dy = 0;
-  double dHeading = 0;
-
   double lastXTravel = 0;
   double lastYTravel = 0;
-
-  double xCum = 0;
-  double yCum = 0;
-  double headingCum = 0;
 
   double xOdomAngle = 0;
   double yOdomAngle = 0;
@@ -131,24 +188,16 @@ private:
   Vec2 xSensorPosition = {0, 0};
   Vec2 ySensorPosition = {0, 0};
 
-  std::function<void(double, Vec2)> updateFunction = nullptr;
+  std::function<Position(double)> updateFunction = nullptr;
 
-  double toRadian(double a)
-  {
-    return a / 180 * PI;
-  }
 
-  double toDegree(double a)
-  {
-    return a * 180 / PI;
-  }
 
 public:
 
 
 
 
-  void updateHeadingless(double, Vec2)
+  Position updateHeadingless(double)
   {
     double xTravel = xSensor.position(vex::degrees) * odomTravel;
     double yTravel = ySensor.position(vex::degrees) * odomTravel;
@@ -156,25 +205,20 @@ public:
     double dxTravel = xTravel - lastXTravel;
     double dyTravel = yTravel - lastYTravel;
 
-    dHeading = dxTravel / xRotationTravel;
-    headingCum += dHeading;
+    double dHeading = dxTravel / xRotationTravel;
 
-    double localDy = dyTravel - dHeading * yRotationTravel;
-
-    dy = std::cos(toRadian(headingCum)) * localDy;
-    dx = std::sin(toRadian(headingCum)) * localDy;
-
-    xCum += dx;
-    yCum += dy;
+    double dy = dyTravel - dHeading * yRotationTravel;
 
     lastXTravel = xTravel;
     lastYTravel = yTravel;
+
+    return Position{0, dy, dHeading};
   }
 
 
 
 
-  void updatePositionless(double newHeading, Vec2)
+  Position updatePositionless(double dHeading)
   {
     double xTravel = xSensor.position(vex::degrees) * odomTravel;
     double yTravel = ySensor.position(vex::degrees) * odomTravel;
@@ -182,26 +226,14 @@ public:
     double dxTravel = xTravel - lastXTravel;
     double dyTravel = yTravel - lastYTravel;
 
-    dHeading = newHeading - headingCum;
-    headingCum = newHeading;
-
-    double localDy = dyTravel - dHeading * yRotationTravel;
-    double localDx = dxTravel - dHeading * xRotationTravel;
-
-    dy = std::cos(toRadian(headingCum)) * localDy - std::sin(toRadian(headingCum)) * localDx;
-    dx = std::sin(toRadian(headingCum)) * localDy + std::cos(toRadian(headingCum)) * localDx;
-
-    xCum += dx;
-    yCum += dy;
+    double dy = dyTravel - dHeading * yRotationTravel;
+    double dx = dxTravel - dHeading * xRotationTravel;
 
     lastXTravel = xTravel;
     lastYTravel = yTravel;
+
+    return Position{dx, dy, dHeading};
   }
-
-
-
-
-  void updateAll(double newHeading, Vec2 position);
 
 
 
@@ -218,8 +250,8 @@ public:
     odomTravel{odomTravel},
     xOdomAngle{xSensorPos.heading()},
     yOdomAngle{ySensorPos.heading()},
-    xRotationTravel{std::cos(toRadian(xSensorPos.heading())) * 2 * PI * xSensorPos.length() / 360},
-    yRotationTravel{-std::sin(toRadian(ySensorPos.heading())) * 2 * PI * ySensorPos.length()  / 360}
+    xRotationTravel{std::cos(toRadian(xSensorPos.heading())) * PI * xSensorPos.length() / 180},
+    yRotationTravel{-std::sin(toRadian(ySensorPos.heading())) * PI * ySensorPos.length()  / 180}
     {
       xSensor.setPosition(0, vex::turns);
       ySensor.setPosition(0, vex::turns);
@@ -229,14 +261,11 @@ public:
         case NONE:
           if(std::abs(xRotationTravel) > 1e-6)
           {
-            updateFunction = [this](double h, Vec2 p) { updateHeadingless(h, p); };
+            updateFunction = [this](double dh) { return updateHeadingless(dh); };
             break;
           }
         case HEADING:
-          updateFunction = [this](double h, Vec2 p) { updatePositionless(h, p); };
-          break;
-        case ALL:
-          updateFunction = [this](double h, Vec2 p) { updateAll(h, p); };
+          updateFunction = [this](double dh) { return updatePositionless(dh); };
           break;
       }
     }
@@ -244,19 +273,9 @@ public:
 
 
 
-    void initPosition(Vec2 position, double heading)
-    {
-      headingCum = heading;
-      xCum = position.x;
-      yCum = position.y;
-    }
-
-
-
-
-  void update(double heading = 0, Vec2 position = {0, 0})
+  Position update(double dHeading = 0) //Returns change in position and orientation.
   {
-    updateFunction(heading, position);
+    return updateFunction(dHeading);
   }
 
 

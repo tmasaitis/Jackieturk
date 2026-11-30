@@ -4,7 +4,7 @@
 #include <cmath>
 #include "vex.h"
 #include "reckoningEngine.hpp"
-
+#include "geometry.hpp"
 
 
 
@@ -69,26 +69,7 @@ public:
 
 class PathEngine {
 
-  double toSignedAngle(double angle)
-  {
-    angle = std::fmod(angle, 360.0);
-    if (angle > 180.0)
-      return angle - 360.0;
-    if (angle < -180.0)
-      return angle + 360.0;
-    return angle;
-  }
 
-
-
-
-  double toUnsignedAngle(double angle)
-  {
-    angle = std::fmod(angle, 360);
-    if(angle >= 0)
-      return angle;
-    return angle + 360;
-  }
 
 
 
