@@ -1,5 +1,4 @@
-#ifndef RECKONINGENGINE
-#define RECKONINGENGINE
+#pragma once
 
 
 #define GTOMMPMS2 0.00980665
@@ -11,6 +10,9 @@
 #include "vex.h"
 #include "geometry.hpp"
 #include "sensorInterfaces/sensorInterfaces.hpp"
+#include "kalman.hpp"
+
+
 
 
 
@@ -26,104 +28,65 @@
 
 
 
-
 class ReckoningEngine {
-  
-
-  GPS gps;
-  Odometer odometer;
-  Accelerometer accelerometer;
-
-
+    GPS& gps;
+    Odometer& odometer;
+    Accelerometer& accelerometer;
+    EKF6x7 kalmanFilter;
 
 public:
+    // Needs odometer on mode HEADING
+    ReckoningEngine(GPS& gps,
+                    Odometer& odometer,
+                    Accelerometer& accelerometer,
+                    const EKF6x7::StateMat& processNoise = EKF6x7::StateMat{},
+                    const EKF6x7::ObsCovMat& measNoise = buildDiagonalObsCov(
+                        std::array<double, 7>{1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0}))
+        : gps(gps),
+          odometer(odometer),
+          accelerometer(accelerometer),
+          kalmanFilter(
+              stateTransitionFn,
+              stateTransitionJacobianFn,
+              observationFn,
+              observationJacobianFn,
+              EKF6x7::StateVec{},
+              EKF6x7::identityStateMat(),
+              processNoise,
+              measNoise) {}
 
+    Vec2 getPosition() const {
+        double x = kalmanFilter.state[0];
+        double y = kalmanFilter.state[1];
+        return Vec2(x, y);
+    }
 
+    double getHeading() const {
+        return toSignedAngle(kalmanFilter.state[2]);
+    }
 
+    void update(long elapsedTime) {
+        double dt = static_cast<double>(elapsedTime);
+        if (dt <= 0.0) return;
 
-  ReckoningEngine(GPS &gps, Odometer &odometer, Accelerometer &accelerometer):
-  gps{gps},
-  odometer{odometer},
-  accelerometer{accelerometer} {}
+        Position gpsObs   = gps.getMean();
+        Position accelObs = accelerometer.getMean(dt);
+        double dHeading   = accelObs.heading - kalmanFilter.state[2];
+        Position odomObs  = odometer.getMean(dHeading);
 
+        EKF6x7::ObsVec observation{};
+        observation[0] = gpsObs.x;
+        observation[1] = gpsObs.y;
+        observation[2] = gpsObs.heading;
+        observation[3] = odomObs.x / dt;
+        observation[4] = odomObs.y / dt;
+        observation[5] = odomObs.heading / dt;
+        observation[6] = accelObs.heading;
 
+        EKF6x7::ControlVec control{};
+        control[0] = accelObs.x;
+        control[1] = accelObs.y;
 
-  Vec2 getPosition()
-  {
-    return Vec2(0, 0); //PLACEHOLDER
-  }
-
-
-
-
-  double getHeading()
-  {
-    return 0; //PLACEHOLDER
-  }
-
-
-
-
-  void update(long elapsedTime); //PLACEHOLDER
+        kalmanFilter.update(dt, observation, control);
+    }
 };
-
-
-
-
-#endif
-
-
-/*
-
-class KalmanFilter {
-  PhysicsState state;
-  GPS gps;
-  Accelerometer accelerometer;
-  Odometer odometer;
-
-  KalmanFilter(
-    GPS gps,
-    Accelerometer accelerometer,
-    Odometer odometer
-  ) :
-  gps(gps),
-  accelerometer(accelerometer),
-  odometer(odometer) {}
-
-  PhysicsState getCorrection(double dt) //This is code rot, because I'm sleep deprived
-  {
-
-    GaussianPosition gpsReading = gps.update();
-    GaussianPosition accelReading = accelerometer.update(dt);
-    GaussianPosition odomReading = odometer.update();
-
-    Gaussian heading = normProduct(gpsReading.heading, accelReading.heading);
-    heading = normProduct(heading, state.heading + odomReading.heading);//I'm not sure if this should be normProduct or just Gaussian addition.
-
-    Gaussian dHeading = heading - state.heading;
-
-    Gaussian headingSin{ std::sin(toRadian(heading.m)), std::cos(toRadian(heading.m)) * heading.s2 };//Multiply derivative of function by variance 
-    Gaussian headingCos{ std::cos(toRadian(heading.m)), std::sin(toRadian(heading.m)) * heading.s2 };//to get approximate variance at that point.
-
-    Gaussian locD2x = accelReading.x * dt;
-    Gaussian locD2y = accelReading.y * dt;
-
-    Gaussian locDx = normProduct(odomReading.x, state.dx + locD2x);
-    Gaussian locDy = normProduct(odomReading.y, state.dy + locD2y);
-
-    Gaussian dx = locDx * headingCos + locDy * headingSin;
-    Gaussian dy = locDy * headingCos - locDx * headingSin;
-
-    Gaussian x = normProduct(gpsReading.x, state.x + dx);
-    Gaussian y = normProduct(gpsReading.y, state.y + dy);
-
-    return PhysicsState{
-      x,
-      y,
-      heading,
-      dx,
-      dy,
-      dHeading
-    };
-
-  }*/
