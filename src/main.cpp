@@ -93,6 +93,9 @@ void autonomous(void)
 
 
 
+const unsigned double baseHeight = 100;
+const unsigned double mmPerDegree = 1;
+
 
 const unsigned short throttleThreshold = 5;
 const double maxTorque = 100;
@@ -104,6 +107,11 @@ double lastHeading = 0;
 
 void userDrive()
 {
+  //Speed Governor
+  double height = lift->getPosition * mmPerDegree;
+  double heightRatio = height / baseHeight;
+
+
   double heading = accelerometer.rotation(degrees);
   double dHeading = heading - lastHeading;
   lastHeading = heading;
@@ -118,8 +126,8 @@ void userDrive()
     rotCorrect = std::abs(rotation) < throttleThreshold ? rotCorrect : 0;
     rotation += rotCorrect;
 
-    int leftThrottle = throttle + rotation;
-    int rightThrottle = throttle - rotation;
+    int leftThrottle = (throttle + rotation) / heightRatio;
+    int rightThrottle = (throttle - rotation) / heightRatio;
     
     motorsL.spin(forward, leftThrottle, unit);
     motorsR.spin(forward, rightThrottle, unit);
