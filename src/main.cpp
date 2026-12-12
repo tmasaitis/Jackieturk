@@ -19,7 +19,6 @@
 #include "keyInterface.hpp"
 #include "pidController.hpp"
 #include "lift.hpp"
-#include "claw.hpp"
 #include <string>
 #include "edge.hpp"
 #include "clawSequence.hpp"
@@ -68,7 +67,7 @@ Lift * lift = nullptr;
 
 pneumatics clawCylinder(Brain.ThreeWirePort.A);
 Sequencer * clawSequence = nullptr;
-
+Sequencer * scoreSequence = nullptr;
 
 
 
@@ -77,6 +76,7 @@ void pre_auton(void)
   lift = new Lift(liftPID, 10, 19, 0);
   lift->enable(true);
   clawSequence = new Sequencer(getClawSequence(lift, intake, clawCylinder));
+  scoreSequence = new Sequencer(getScoreSequence(lift, intake, clawCylinder));
 }
 
 
@@ -119,7 +119,10 @@ void userDrive()
 
 
 
-bool isClawLoading = false;
+bool isClawing = false;
+bool initClaw = false;
+unsigned short clawStep = 2;
+Edge clawEdge{};
 
 void usercontrol(void)
 {
@@ -135,20 +138,33 @@ void usercontrol(void)
   userInterface.pushKeyBind([]() {clawCylinder.open();}, std::vector<Key> {Key::Up});
   userInterface.pushKeyBind([]() {clawCylinder.close();}, std::vector<Key> {Key::Down});
 
-  userInterface.pushKeyBind([]() {isClawLoading = true;}, std::vector<Key> {Key::A});
+  userInterface.pushKeyBind([]() {isClawing = true; initClaw = true;}, std::vector<Key> {Key::A});
 
 
   while (true)
   {
     intake.stop(brake);
-    isClawLoading = false;
+    isClawing = false;
 
     userInterface.pollInput(Controller);
     userDrive();
 
     lift->step();
 
-    clawSequence->step(isClawLoading);
+    clawEdge.step(isClawing);
+
+    if(clawEdge.rising())
+      clawStep = clawStep == 2 ? 0 : clawStep + 1;
+
+
+    if(clawStep == 0 && clawEdge.rising())
+      startClawSequence(lift, clawCylinder);
+
+    clawSequence->step(clawStep == 1);
+    
+    scoreSequence->step(clawStep == 2 && initClaw);
+
+    
 
     logBrain(Brain, lift->getPosition(degrees), 1);
 
