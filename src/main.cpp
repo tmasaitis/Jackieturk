@@ -55,7 +55,10 @@ motor_group motorsL = motor_group(motorL1, motorL2, motorL3);
 motor_group motorsR = motor_group(motorR1, motorR2, motorR3);
 
 
+inertial accelerometer(6);
 
+PIDController::Parameters turnParams{0.25, 0, 1, 50};
+PIDController turnPID(turnParams);
 
 PIDController::Parameters liftParams{0.25, 0, 1, 100};
 PIDController liftPID = PIDController(liftParams);
@@ -92,20 +95,34 @@ void autonomous(void)
 
 
 const unsigned short throttleThreshold = 5;
+const double maxTorque = 100;
 bool spinning = false;
 bool lastSpinning = false;
+auto unit = percent;
+
+double lastHeading = 0;
 
 void userDrive()
 {
+  double heading = accelerometer.rotation(degrees);
+  double dHeading = heading - lastHeading;
+  lastHeading = heading;
+
+  int rotCorrect = (int)turnPID.step(dHeading);
+
   int throttle = Controller.Axis3.position();
   int rotation = Controller.Axis1.position() * 0.75;
 
   if (std::abs(throttle) > throttleThreshold || std::abs(rotation) > throttleThreshold) {
+
+    rotCorrect = std::abs(rotation) < throttleThreshold ? rotCorrect : 0;
+    rotation += rotCorrect;
+
     int leftThrottle = throttle + rotation;
     int rightThrottle = throttle - rotation;
     
-    motorsL.spin(forward, leftThrottle, percent);
-    motorsR.spin(forward, rightThrottle, percent);
+    motorsL.spin(forward, leftThrottle, unit);
+    motorsR.spin(forward, rightThrottle, unit);
 
   } else {
     motorsL.stop(brake);
@@ -180,6 +197,10 @@ int main()
   motorsL.setStopping(brake);
   motorsR.setStopping(brake);
 
+  motorsL.setMaxTorque(maxTorque, percent);
+  motorsR.setMaxTorque(maxTorque, percent);
+
+  accelerometer.resetRotation();
 
   Competition.autonomous(autonomous);
   Competition.drivercontrol(usercontrol);
